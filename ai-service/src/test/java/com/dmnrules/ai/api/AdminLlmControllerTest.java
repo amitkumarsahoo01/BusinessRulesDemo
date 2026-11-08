@@ -160,4 +160,40 @@ class AdminLlmControllerTest {
         // Restore the default so other test classes sharing this DB image are unaffected.
         call(HttpMethod.PUT, "/api/ai/admin/llm", admin, Map.of("provider", "anthropic", "model", "claude-sonnet-4-5-20250929"));
     }
+
+    @Test
+    void adminCanSwitchWithTheirOwnKeyWhichIsNeverReturned() {
+        HttpHeaders admin = bearer(login("admin", ADMIN_PASSWORD));
+        String ownKey = "sk-admins-own-test-key-WXYZ";
+
+        ResponseEntity<Map> saved = call(HttpMethod.PUT, "/api/ai/admin/llm", admin,
+                Map.of("provider", "openai", "model", "gpt-4o", "apiKey", ownKey));
+        assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(saved.getBody().toString()).doesNotContain(ownKey);
+        assertThat((Map<String, Object>) saved.getBody().get("current")).containsEntry("provider", "openai");
+        List<Map<String, Object>> providers = (List<Map<String, Object>>) saved.getBody().get("providers");
+        assertThat(providers).filteredOn(p -> p.get("id").equals("openai")).singleElement().satisfies(p -> {
+            assertThat(p.get("apiKeyConfigured")).isEqualTo(true);
+            assertThat(p.get("apiKeySource")).isEqualTo("console");
+            assertThat(p.get("apiKeyHint")).isEqualTo("…WXYZ");
+            assertThat(p.get("apiKeyUpdatedBy")).isEqualTo("admin");
+        });
+        List<Map<String, Object>> history = (List<Map<String, Object>>) saved.getBody().get("history");
+        assertThat(history.get(0)).containsEntry("provider", "openai").containsEntry("apiKeyChanged", true);
+
+        // The active provider's only key cannot be removed; after switching away it can.
+        assertThat(call(HttpMethod.DELETE, "/api/ai/admin/llm/keys/openai", admin, null).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        call(HttpMethod.PUT, "/api/ai/admin/llm", admin, Map.of("provider", "anthropic", "model", "claude-sonnet-4-5-20250929"));
+        ResponseEntity<Map> removed = call(HttpMethod.DELETE, "/api/ai/admin/llm/keys/openai", admin, null);
+        assertThat(removed.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat((List<Map<String, Object>>) removed.getBody().get("providers"))
+                .filteredOn(p -> p.get("id").equals("openai")).singleElement()
+                .satisfies(p -> assertThat(p.get("apiKeySource")).isEqualTo("none"));
+
+        // Analysts can neither set nor remove keys.
+        HttpHeaders analyst = bearer(login("analyst", "demo"));
+        assertThat(call(HttpMethod.DELETE, "/api/ai/admin/llm/keys/anthropic", analyst, null).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+    }
 }

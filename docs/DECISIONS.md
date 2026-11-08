@@ -109,6 +109,15 @@ Defaults picked without asking, with rationale. Update this file whenever a non-
 - **Passwords from env only.** `API_CLIENT_PASSWORD` (random and logged once if unset), `AI_SERVICE_PASSWORD` (must match on both services). The local `docker-compose.yml` defaults `AI_SERVICE_PASSWORD` to a fixed local-only value so `docker compose up` keeps working without a `.env`, the same precedent as `POSTGRES_PASSWORD`; `docker-compose.prod.yml` refuses to start without it; Cloud Run gets both from Secret Manager.
 - **`mvnw` pinned to LF in `.gitattributes`.** A fresh Windows checkout (a git worktree here) got CRLF and the Dockerfiles' `./mvnw` failed with "not found" inside Linux.
 
+## Bring-your-own LLM API key (M14)
+
+- **Admins enter the provider's API key in the console; env vars become the fallback.** User request: switching provider should not depend on a key baked into the deployment (Secret Manager / `.env`). This supersedes the M10 note "API keys stay in env vars" and relaxes CLAUDE.md rule 8 accordingly. A key typed with "Save and apply" is stored for that provider and wins over its env var; "Remove saved key" falls back to the env var (refused for the active provider when there is none, since chat would break for everyone).
+- **Keys are write-only.** No response ever contains a key: the console gets `apiKeySource` (console / environment / none), the last four characters and who set it. The field is a password input that is never prefilled and is cleared after saving. Keys are never logged; the provider-change log line only says "(new API key)".
+- **Encrypted at rest with AES-256-GCM, no new dependency.** The AES key is SHA-256 of `LLM_KEY_ENCRYPTION_SECRET` (env / Secret Manager, auto-created by `deploy.sh`); each row is a random 12-byte IV + ciphertext + tag, with the provider id as associated data so a row cannot be moved to another provider. A row that no longer decrypts (secret rotated) is ignored with a warning, and the admin re-enters the key. Without the secret, console keys are kept in memory only (the console says so) rather than stored in plaintext.
+- **One key per provider, shared by everyone, not per end user.** There is one active provider for the whole app (M10), so the admin's key is the one every chat uses, and the monthly budget still applies. Per-user keys would need per-user providers and budgets; not asked for.
+- **"Test connection" can use a key that is not saved yet**, so an admin can check a key before switching anyone over to it.
+- **Audit.** `ai_llm_api_key_audit` (append-only) records who set or removed which provider's key and when (with the hint, never the key); the provider change history marks changes that came with a new key.
+
 ## Open — still the user's call
 
 Nothing currently open — the one item here (LLM provider) was resolved by the user at the start of M5; see the AI service section above.

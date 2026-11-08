@@ -2,7 +2,8 @@
 # Deploys the whole demo to Google Cloud Run. Idempotent: safe to re-run to ship new code.
 #
 #   Required env:  GCP_PROJECT (must have billing enabled)
-#   Optional env:  ANTHROPIC_API_KEY (only read the first time, to create the secret)
+#   Optional env:  ANTHROPIC_API_KEY (only read the first time, to create the secret; admins can
+#                  instead enter their own key per provider in the admin console)
 #   Optional env:  GEMINI_API_KEY (only read the first time; if never given, Gemini stays unavailable)
 #   Optional env:  AI_MONTHLY_BUDGET_USD (25) -- starting LLM budget; the admin console can change it
 #   Optional env:  REGION (us-central1), SQL_TIER (db-f1-micro), AI_MODEL
@@ -73,8 +74,8 @@ fi
 if ! secret_exists dmn-gemini-key && [ -n "${GEMINI_API_KEY:-}" ]; then
   printf '%s' "$GEMINI_API_KEY" | gcloud secrets create dmn-gemini-key --data-file=-
 fi
-AI_SECRETS="SPRING_DATASOURCE_PASSWORD=dmn-db-password:latest,ANTHROPIC_API_KEY=dmn-anthropic-key:latest,AI_SERVICE_PASSWORD=dmn-ai-service-password:latest"
-RUNTIME_SECRETS=(dmn-db-password dmn-anthropic-key dmn-admin-password dmn-auth-token-secret dmn-api-client-password dmn-ai-service-password)
+AI_SECRETS="SPRING_DATASOURCE_PASSWORD=dmn-db-password:latest,ANTHROPIC_API_KEY=dmn-anthropic-key:latest,AI_SERVICE_PASSWORD=dmn-ai-service-password:latest,LLM_KEY_ENCRYPTION_SECRET=dmn-llm-key-encryption-secret:latest"
+RUNTIME_SECRETS=(dmn-db-password dmn-anthropic-key dmn-admin-password dmn-auth-token-secret dmn-api-client-password dmn-ai-service-password dmn-llm-key-encryption-secret)
 if secret_exists dmn-gemini-key; then
   AI_SECRETS="${AI_SECRETS},GEMINI_API_KEY=dmn-gemini-key:latest"
   RUNTIME_SECRETS+=(dmn-gemini-key)
@@ -82,9 +83,10 @@ fi
 # Admin console password, session-token signing secret, the 'api-client' integration password (HTTP
 # Basic) and ai-service's own credential for decision-service. All must be fixed values here: Cloud Run
 # scales services to zero, and per-start random values would change passwords and sign everyone out
-# on every cold start. Read a password with, e.g.:
+# on every cold start. dmn-llm-key-encryption-secret encrypts the LLM API keys admins enter in the
+# console; rotating it makes those keys unreadable (they must be re-entered). Read a password with, e.g.:
 #   gcloud secrets versions access latest --secret dmn-api-client-password
-for s in dmn-admin-password dmn-auth-token-secret dmn-api-client-password dmn-ai-service-password; do
+for s in dmn-admin-password dmn-auth-token-secret dmn-api-client-password dmn-ai-service-password dmn-llm-key-encryption-secret; do
   if ! secret_exists "$s"; then
     head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32 | gcloud secrets create "$s" --data-file=-
   fi

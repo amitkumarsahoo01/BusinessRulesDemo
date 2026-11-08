@@ -66,7 +66,7 @@ class GeminiClientTest {
         assertThat(auth.get()).isEqualTo("Bearer gemini-test-key");
         assertThat(body.get()).contains("\"model\":\"gemini-2.5-flash\"").contains("\"max_tokens\":4096");
         verify(budget).record(LlmProvider.GEMINI, "gemini-2.5-flash", 42, 3, false);
-        assertThat(factory.isKeyConfigured(LlmProvider.GEMINI)).isTrue();
+        assertThat(factory.hasEnvKey(LlmProvider.GEMINI)).isTrue();
         assertThat(factory.defaultBaseUrl(LlmProvider.GEMINI))
                 .isEqualTo("https://generativelanguage.googleapis.com/v1beta/openai");
     }

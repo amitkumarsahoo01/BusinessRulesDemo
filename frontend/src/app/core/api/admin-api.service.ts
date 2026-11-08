@@ -27,6 +27,10 @@ export class AdminApiService {
     return this.http.post<LlmTestResult>('/api/ai/admin/llm/test', request);
   }
 
+  removeLlmKey(provider: string): Observable<LlmAdminView> {
+    return this.http.delete<LlmAdminView>(`/api/ai/admin/llm/keys/${encodeURIComponent(provider)}`);
+  }
+
   getBudget(): Observable<BudgetStatus> {
     return this.http.get<BudgetStatus>('/api/ai/admin/llm/budget');
   }

@@ -20,9 +20,9 @@ import org.springframework.stereotype.Component;
 import java.util.function.BiFunction;
 
 /**
- * Builds a {@link ChatClient} for a given provider/model/base URL. API keys are read from env vars
- * only (CLAUDE.md rule 8) and never leave this class: the admin API reports whether a key is
- * configured, not its value. Every model it builds is metered by {@link LlmUsageMeter}, so the
+ * Builds a {@link ChatClient} for a given provider/model/base URL and API key. Holds the keys
+ * from env vars (the fallback when no key was entered in the admin console, see
+ * {@link LlmApiKeyStore}); neither kind is ever returned by the admin API, only whether one exists. Every model it builds is metered by {@link LlmUsageMeter}, so the
  * monthly budget sees each provider call, including tool-calling rounds.
  */
 @Component
@@ -64,13 +64,20 @@ public class LlmClientFactory {
                 (p, m) -> ObservationRegistry.NOOP);
     }
 
-    public boolean isKeyConfigured(LlmProvider provider) {
-        return switch (provider) {
-            case ANTHROPIC -> notBlank(anthropicApiKey);
-            case OPENAI -> notBlank(openAiApiKey);
-            case GEMINI -> notBlank(geminiApiKey);
-            case OLLAMA -> true;
+    /** Whether this provider has a key in the server environment (or needs none). */
+    public boolean hasEnvKey(LlmProvider provider) {
+        return !provider.requiresApiKey() || envKey(provider) != null;
+    }
+
+    /** The provider's env-var key, or null when it is unset or the provider takes none. */
+    String envKey(LlmProvider provider) {
+        String key = switch (provider) {
+            case ANTHROPIC -> anthropicApiKey;
+            case OPENAI -> openAiApiKey;
+            case GEMINI -> geminiApiKey;
+            case OLLAMA -> null;
         };
+        return notBlank(key) ? key : null;
     }
 
     /** Name of the env var holding this provider's key (shown in the console), or null if none is needed. */
@@ -93,22 +100,28 @@ public class LlmClientFactory {
         };
     }
 
+    /** A client using the env-var key. */
     public ChatClient create(LlmSettings settings) {
-        return ChatClient.create(chatModel(settings));
+        return create(settings, envKey(settings.provider()));
     }
 
-    ChatModel chatModel(LlmSettings settings) {
+    /** A client using {@code apiKey} (ignored by Ollama). A null key yields a client that gets 401s. */
+    public ChatClient create(LlmSettings settings, String apiKey) {
+        return ChatClient.create(chatModel(settings, apiKey));
+    }
+
+    ChatModel chatModel(LlmSettings settings, String apiKey) {
         String baseUrl = notBlank(settings.baseUrl()) ? settings.baseUrl() : defaultBaseUrl(settings.provider());
         ObservationRegistry registry = observations.apply(settings.provider(), settings.model());
         return switch (settings.provider()) {
             case ANTHROPIC -> AnthropicChatModel.builder()
-                    .anthropicApi(AnthropicApi.builder().baseUrl(baseUrl).apiKey(keyOrPlaceholder(anthropicApiKey)).build())
+                    .anthropicApi(AnthropicApi.builder().baseUrl(baseUrl).apiKey(keyOrPlaceholder(apiKey)).build())
                     .defaultOptions(AnthropicChatOptions.builder().model(settings.model()).maxTokens(MAX_OUTPUT_TOKENS).build())
                     .observationRegistry(registry)
                     .build();
             // streamUsage asks for token counts on streamed replies; without it OpenAI sends none.
             case OPENAI -> OpenAiChatModel.builder()
-                    .openAiApi(OpenAiApi.builder().baseUrl(baseUrl).apiKey(keyOrPlaceholder(openAiApiKey)).build())
+                    .openAiApi(OpenAiApi.builder().baseUrl(baseUrl).apiKey(keyOrPlaceholder(apiKey)).build())
                     .defaultOptions(OpenAiChatOptions.builder().model(settings.model())
                             .maxTokens(MAX_OUTPUT_TOKENS).streamUsage(true).build())
                     .observationRegistry(registry)
@@ -116,7 +129,7 @@ public class LlmClientFactory {
             // Gemini's OpenAI-compatible API lives at .../v1beta/openai/chat/completions (no /v1 segment).
             case GEMINI -> OpenAiChatModel.builder()
                     .openAiApi(OpenAiApi.builder().baseUrl(baseUrl).completionsPath("/chat/completions")
-                            .apiKey(keyOrPlaceholder(geminiApiKey)).build())
+                            .apiKey(keyOrPlaceholder(apiKey)).build())
                     .defaultOptions(OpenAiChatOptions.builder().model(settings.model())
                             .maxTokens(MAX_OUTPUT_TOKENS).streamUsage(true).build())
                     .observationRegistry(registry)

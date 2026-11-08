@@ -176,12 +176,12 @@ export const ROLE_GUIDES: RoleGuide[] = [
         title: 'Pick a provider and model',
         where: 'Admin → LLM provider',
         detail:
-          'Choose Anthropic, OpenAI (or an OpenAI-compatible gateway), Google Gemini or a self-hosted Ollama, then pick a model. Providers whose API key is not set on the server cannot be chosen.',
+          'Choose Anthropic, OpenAI (or an OpenAI-compatible gateway), Google Gemini or a self-hosted Ollama, then pick a model and paste your own API key for that provider (Ollama needs none). If the server already has a key for a provider, yours replaces it; "Remove saved key" goes back to the server one.',
       },
       {
         title: 'Test before you switch',
         where: 'Admin → Test connection',
-        detail: 'Sends one tiny prompt with the new settings without changing anything for other users.',
+        detail: 'Sends one tiny prompt with the new settings and key, without saving them or changing anything for other users.',
       },
       {
         title: 'Save and apply',
@@ -196,7 +196,7 @@ export const ROLE_GUIDES: RoleGuide[] = [
       },
     ],
     limits: [
-      'API keys are never typed into the app; they come from server environment variables.',
+      'An API key you enter is stored encrypted and is never shown again, not even to admins; the console only shows its last four characters.',
       'Changing the model never changes a decision: decisions always come from the DMN engine.',
     ],
   },

@@ -23,7 +23,8 @@ A demo-ready rules platform:
    (before/after decision, `afterEvaluateDecisionTable` for matched rows, messages). No Kafka.
 6. AI tool calls are read-only, except `proposeChange`, which only creates a draft.
 7. Every AI answer cites model version / decision / row numbers / execution IDs.
-8. No secrets in code. All provider keys come from env vars.
+8. No secrets in code. Provider keys come from env vars, or are entered by an admin in the console
+   (write-only, stored AES-GCM encrypted under `LLM_KEY_ENCRYPTION_SECRET`, never returned or logged).
 
 ## Layout
 ```

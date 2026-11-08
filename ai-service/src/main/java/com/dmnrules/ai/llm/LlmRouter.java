@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -19,7 +20,8 @@ import java.util.regex.Pattern;
 /**
  * Holds the active LLM and swaps it when an admin saves new settings — no restart, and requests
  * already streaming keep the client they started with. Before any admin change the provider comes
- * from {@code AI_PROVIDER}/{@code AI_MODEL}; after one, from {@code ai_llm_settings}.
+ * from {@code AI_PROVIDER}/{@code AI_MODEL}; after one, from {@code ai_llm_settings}. The API key
+ * is the one an admin entered in the console for that provider ({@link LlmApiKeyStore}), else its env var.
  */
 @Service
 public class LlmRouter {
@@ -33,24 +35,26 @@ public class LlmRouter {
     }
 
     private final LlmClientFactory factory;
+    private final LlmApiKeyStore keys;
     private final LlmSettingsRepository repository;
     private final Clock clock;
     private final AtomicReference<Active> active = new AtomicReference<>();
 
     @Autowired
-    public LlmRouter(LlmClientFactory factory, LlmSettingsRepository repository,
+    public LlmRouter(LlmClientFactory factory, LlmApiKeyStore keys, LlmSettingsRepository repository,
             @Value("${rules-ai.provider:anthropic}") String envProvider,
             @Value("${rules-ai.model:}") String envModel) {
-        this(factory, repository, envProvider, envModel, Clock.systemUTC());
+        this(factory, keys, repository, envProvider, envModel, Clock.systemUTC());
     }
 
-    LlmRouter(LlmClientFactory factory, LlmSettingsRepository repository, String envProvider, String envModel,
-            Clock clock) {
+    LlmRouter(LlmClientFactory factory, LlmApiKeyStore keys, LlmSettingsRepository repository, String envProvider,
+            String envModel, Clock clock) {
         this.factory = factory;
+        this.keys = keys;
         this.repository = repository;
         this.clock = clock;
         LlmSettings initial = repository.load().orElseGet(() -> envDefaults(envProvider, envModel));
-        active.set(new Active(initial, factory.create(initial)));
+        active.set(new Active(initial, factory.create(initial, resolveKey(initial.provider()))));
         log.info("LLM provider: {} / {}", initial.provider().id(), initial.model());
     }
 
@@ -77,28 +81,101 @@ public class LlmRouter {
         return factory;
     }
 
-    /** Validates, persists (with an audit row) and activates new settings. */
-    public synchronized LlmSettings update(LlmProvider provider, String model, String baseUrl, String actor) {
-        LlmSettings candidate = validate(provider, model, baseUrl).withAudit(actor, clock.instant());
-        ChatClient client = factory.create(candidate);
+    public LlmApiKeyStore keys() {
+        return keys;
+    }
+
+    /** Where this provider's key comes from: the admin console, the server environment, or nowhere. */
+    public enum KeySource { CONSOLE, ENVIRONMENT, NONE }
+
+    public KeySource keySource(LlmProvider provider) {
+        if (!provider.requiresApiKey()) {
+            return KeySource.NONE;
+        }
+        if (keys.key(provider).isPresent()) {
+            return KeySource.CONSOLE;
+        }
+        return factory.hasEnvKey(provider) ? KeySource.ENVIRONMENT : KeySource.NONE;
+    }
+
+    public boolean isKeyAvailable(LlmProvider provider) {
+        return !provider.requiresApiKey() || keySource(provider) != KeySource.NONE;
+    }
+
+    /** A key entered in the console wins over the env var. Null for Ollama or when neither exists. */
+    String resolveKey(LlmProvider provider) {
+        if (!provider.requiresApiKey()) {
+            return null;
+        }
+        return keys.key(provider).orElseGet(() -> factory.envKey(provider));
+    }
+
+    /** {@link #update(LlmProvider, String, String, String, String)} keeping the provider's current key. */
+    public LlmSettings update(LlmProvider provider, String model, String baseUrl, String actor) {
+        return update(provider, model, baseUrl, null, actor);
+    }
+
+    /**
+     * Validates, persists (with an audit row) and activates new settings. A non-blank {@code apiKey}
+     * is stored for the provider (replacing any earlier console key); blank keeps the current one.
+     * Ollama takes no key, so one sent with it is ignored.
+     */
+    public synchronized LlmSettings update(LlmProvider provider, String model, String baseUrl, String apiKey,
+            String actor) {
+        String newKey = blank(apiKey) || provider == null || !provider.requiresApiKey()
+                ? null : LlmApiKeyStore.normalize(apiKey);
+        Instant now = clock.instant();
+        LlmSettings candidate = validate(provider, model, baseUrl, newKey != null).withAudit(actor, now);
+        ChatClient client = factory.create(candidate, newKey != null ? newKey : resolveKey(provider));
         LlmSettings previous = current();
-        repository.save(candidate, previous);
+        if (newKey != null) {
+            keys.put(provider, newKey, actor, now);
+        }
+        repository.save(candidate, previous, newKey != null);
         active.set(new Active(candidate, client));
-        log.info("LLM provider changed by {}: {} / {} -> {} / {}", actor, previous.provider().id(), previous.model(),
-                candidate.provider().id(), candidate.model());
+        log.info("LLM provider changed by {}: {} / {} -> {} / {}{}", actor, previous.provider().id(), previous.model(),
+                candidate.provider().id(), candidate.model(), newKey != null ? " (new API key)" : "");
         return candidate;
+    }
+
+    /**
+     * Forgets the console key for a provider, falling back to its env var if there is one. Refused
+     * for the active provider when nothing would be left to call it with.
+     */
+    public synchronized void removeKey(LlmProvider provider, String actor) {
+        if (!provider.requiresApiKey() || keys.key(provider).isEmpty()) {
+            throw new InvalidLlmSettingsException("No API key for " + provider.label() + " was entered in the console.");
+        }
+        Active current = active.get();
+        boolean isActive = current.settings().provider() == provider;
+        if (isActive && !factory.hasEnvKey(provider)) {
+            throw new InvalidLlmSettingsException(provider.label()
+                    + " is the active provider and has no server key to fall back to. Switch to another provider first.");
+        }
+        keys.remove(provider, actor, clock.instant());
+        if (isActive) {
+            active.set(new Active(current.settings(), factory.create(current.settings(), resolveKey(provider))));
+        }
+        log.info("API key for {} removed by {}", provider.id(), actor);
     }
 
     public record TestResult(boolean ok, long latencyMs, String reply, String error) {
     }
 
-    /** Sends one tiny prompt with candidate settings, without activating them. */
     public TestResult test(LlmProvider provider, String model, String baseUrl) {
-        LlmSettings candidate = validate(provider, model, baseUrl);
+        return test(provider, model, baseUrl, null);
+    }
+
+    /** Sends one tiny prompt with candidate settings (and key, if given), without storing or activating them. */
+    public TestResult test(LlmProvider provider, String model, String baseUrl, String apiKey) {
+        String candidateKey = blank(apiKey) || provider == null || !provider.requiresApiKey()
+                ? null : LlmApiKeyStore.normalize(apiKey);
+        LlmSettings candidate = validate(provider, model, baseUrl, candidateKey != null);
+        String key = candidateKey != null ? candidateKey : resolveKey(provider);
         long start = System.nanoTime();
         try {
             String reply = CompletableFuture
-                    .supplyAsync(() -> factory.create(candidate).prompt()
+                    .supplyAsync(() -> factory.create(candidate, key).prompt()
                             .user("Reply with the single word OK.").call().content())
                     .get(TEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
             return new TestResult(true, elapsedMs(start), truncate(reply), null);
@@ -111,6 +188,10 @@ public class LlmRouter {
     }
 
     LlmSettings validate(LlmProvider provider, String model, String baseUrl) {
+        return validate(provider, model, baseUrl, false);
+    }
+
+    LlmSettings validate(LlmProvider provider, String model, String baseUrl, boolean keySupplied) {
         if (provider == null) {
             throw new InvalidLlmSettingsException("Choose a provider.");
         }
@@ -118,10 +199,10 @@ public class LlmRouter {
         if (!MODEL_NAME.matcher(trimmedModel).matches()) {
             throw new InvalidLlmSettingsException("Model name is required and may only contain letters, digits and . _ : / @ -");
         }
-        if (provider.requiresApiKey() && !factory.isKeyConfigured(provider)) {
-            throw new InvalidLlmSettingsException("The API key for " + provider.label()
-                    + " is not configured on the server. Set " + LlmClientFactory.apiKeyEnvVar(provider)
-                    + " and restart ai-service.");
+        if (provider.requiresApiKey() && !keySupplied && !isKeyAvailable(provider)) {
+            throw new InvalidLlmSettingsException("No API key for " + provider.label()
+                    + " is configured. Enter your API key, or set " + LlmClientFactory.apiKeyEnvVar(provider)
+                    + " on the server.");
         }
         String normalizedUrl = null;
         if (baseUrl != null && !baseUrl.isBlank()) {
@@ -139,6 +220,10 @@ public class LlmRouter {
             }
         }
         return new LlmSettings(provider, trimmedModel, normalizedUrl, null, null);
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
     }
 
     private static long elapsedMs(long startNanos) {
