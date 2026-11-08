@@ -15,6 +15,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -175,7 +176,7 @@ public class LlmRouter {
         long start = System.nanoTime();
         try {
             String reply = CompletableFuture
-                    .supplyAsync(() -> factory.create(candidate, key).prompt()
+                    .supplyAsync(() -> factory.create(candidate, key, LlmClientFactory.Purpose.CONNECTION_TEST).prompt()
                             .user("Reply with the single word OK.").call().content())
                     .get(TEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
             return new TestResult(true, elapsedMs(start), truncate(reply), null);
@@ -183,7 +184,7 @@ public class LlmRouter {
             return new TestResult(false, elapsedMs(start), null, "No response within " + TEST_TIMEOUT.toSeconds() + "s");
         } catch (Exception e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
-            return new TestResult(false, elapsedMs(start), null, truncate(cause.getMessage()));
+            return new TestResult(false, elapsedMs(start), null, truncate(describeProviderError(cause)));
         }
     }
 
@@ -220,6 +221,33 @@ public class LlmRouter {
             }
         }
         return new LlmSettings(provider, trimmedModel, normalizedUrl, null, null);
+    }
+
+    private static final Pattern STATUS = Pattern.compile("^(\\d{3})\\b");
+    private static final Pattern JSON_MESSAGE = Pattern.compile("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+
+    /**
+     * Turns a provider error such as {@code 503 - [{"error": {"message": "This model is ... "}}]}
+     * into {@code "HTTP 503: This model is ..."}, with a hint for the statuses an admin can act on.
+     * Falls back to the raw message when it is not in that shape.
+     */
+    static String describeProviderError(Throwable error) {
+        String raw = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage().strip();
+        Matcher status = STATUS.matcher(raw);
+        Matcher message = JSON_MESSAGE.matcher(raw);
+        if (!status.find() || !message.find()) {
+            return raw;
+        }
+        int code = Integer.parseInt(status.group(1));
+        String text = message.group(1).replace("\\n", " ").replace("\\\"", "\"");
+        String hint = switch (code) {
+            case 401, 403 -> " Check the API key.";
+            case 404 -> " Check the model name.";
+            case 429 -> " Rate limit or quota reached on the provider account.";
+            case 500, 502, 503, 504 -> " The provider is having trouble; try again shortly or pick another model.";
+            default -> "";
+        };
+        return "HTTP " + code + ": " + text + hint;
     }
 
     private static boolean blank(String s) {
