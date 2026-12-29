@@ -28,7 +28,7 @@ spring:
       api-key: ${ANTHROPIC_API_KEY:}
       chat:
         options:
-          model: ${AI_MODEL:claude-sonnet-4-5-20250929}
+          model: ${AI_MODEL:claude-sonnet-5-5}
     vectorstore:
       pgvector:
         initialize-schema: true

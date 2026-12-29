@@ -17,7 +17,7 @@ set -euo pipefail
 : "${GCP_PROJECT:?set GCP_PROJECT}"
 REGION="${REGION:-us-central1}"
 SQL_TIER="${SQL_TIER:-db-f1-micro}"
-AI_MODEL="${AI_MODEL:-claude-sonnet-4-5-20250929}"
+AI_MODEL="${AI_MODEL:-claude-sonnet-5-5}"
 AI_MONTHLY_BUDGET_USD="${AI_MONTHLY_BUDGET_USD:-25}"
 REPO="dmn-rules"
 SQL_INSTANCE="dmn-rules-db"

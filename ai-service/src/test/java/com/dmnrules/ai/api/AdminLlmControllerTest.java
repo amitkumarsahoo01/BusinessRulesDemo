@@ -158,7 +158,7 @@ class AdminLlmControllerTest {
         assertThat(after).containsEntry("provider", "ollama");
 
         // Restore the default so other test classes sharing this DB image are unaffected.
-        call(HttpMethod.PUT, "/api/ai/admin/llm", admin, Map.of("provider", "anthropic", "model", "claude-sonnet-4-5-20250929"));
+        call(HttpMethod.PUT, "/api/ai/admin/llm", admin, Map.of("provider", "anthropic", "model", "claude-sonnet-5-5"));
     }
 
     @Test
@@ -184,7 +184,7 @@ class AdminLlmControllerTest {
         // The active provider's only key cannot be removed; after switching away it can.
         assertThat(call(HttpMethod.DELETE, "/api/ai/admin/llm/keys/openai", admin, null).getStatusCode())
                 .isEqualTo(HttpStatus.BAD_REQUEST);
-        call(HttpMethod.PUT, "/api/ai/admin/llm", admin, Map.of("provider", "anthropic", "model", "claude-sonnet-4-5-20250929"));
+        call(HttpMethod.PUT, "/api/ai/admin/llm", admin, Map.of("provider", "anthropic", "model", "claude-sonnet-5-5"));
         ResponseEntity<Map> removed = call(HttpMethod.DELETE, "/api/ai/admin/llm/keys/openai", admin, null);
         assertThat(removed.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat((List<Map<String, Object>>) removed.getBody().get("providers"))
