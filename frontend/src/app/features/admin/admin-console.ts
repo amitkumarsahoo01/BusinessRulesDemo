@@ -6,11 +6,15 @@ import { Router } from '@angular/router';
 import { AdminApiService } from '../../core/api/admin-api.service';
 import { AuthService } from '../../core/auth/auth.service';
 import { LlmAdminView, LlmSettingsRequest, LlmTestResult, ProviderOption } from '../../core/models/admin.models';
+import { LlmBudgetPanel } from './llm-budget-panel';
 
-/** Admin-only: choose which LLM answers Ask AI / Ask Bob. Keys stay in server env vars. */
+/**
+ * Admin-only: choose which LLM answers Ask AI / Ask Bob, with your own API key, and watch what it costs.
+ * Keys are write-only: the server only ever reports where a key comes from and its last four characters.
+ */
 @Component({
   selector: 'app-admin-console',
-  imports: [FormsModule, DatePipe],
+  imports: [FormsModule, DatePipe, LlmBudgetPanel],
   templateUrl: './admin-console.html',
   styleUrl: './admin-console.scss',
 })
@@ -26,6 +30,10 @@ export class AdminConsole {
   readonly provider = signal('');
   model = '';
   baseUrl = '';
+  /** A new key typed for the selected provider. Never prefilled; cleared after save or provider switch. */
+  apiKey = '';
+  readonly showKey = signal(false);
+  readonly removingKey = signal(false);
 
   readonly saving = signal(false);
   readonly testing = signal(false);
@@ -39,8 +47,21 @@ export class AdminConsole {
 
   readonly usable = computed(() => {
     const p = this.selected();
-    return !!p && (!p.requiresApiKey || p.apiKeyConfigured);
+    return !!p && (!p.requiresApiKey || p.apiKeyConfigured || this.hasNewKey());
   });
+
+  /** Signal mirror of the key field, so `usable` recomputes as the admin types. */
+  readonly typedKey = signal('');
+
+  hasNewKey(): boolean {
+    return this.typedKey().trim().length > 0;
+  }
+
+  onKeyInput(value: string): void {
+    this.apiKey = value;
+    this.typedKey.set(value);
+    this.testResult.set(null);
+  }
 
   constructor() {
     this.load();
@@ -65,6 +86,8 @@ export class AdminConsole {
     this.provider.set(view.current.provider);
     this.model = view.current.model;
     this.baseUrl = view.current.baseUrl ?? '';
+    this.onKeyInput('');
+    this.showKey.set(false);
   }
 
   selectProvider(option: ProviderOption): void {
@@ -76,6 +99,8 @@ export class AdminConsole {
     // Switching back restores the saved values; otherwise start from the provider's defaults.
     this.model = current?.provider === option.id ? current.model : option.defaultModel;
     this.baseUrl = current?.provider === option.id ? (current.baseUrl ?? '') : '';
+    this.onKeyInput('');
+    this.showKey.set(false);
     this.testResult.set(null);
     this.formError.set(null);
     this.savedMessage.set(null);
@@ -87,6 +112,7 @@ export class AdminConsole {
       !!current &&
       (current.provider !== this.provider() ||
         current.model !== this.model.trim() ||
+        this.hasNewKey() ||
         (current.baseUrl ?? '') !== this.baseUrl.trim())
     );
   }
@@ -96,6 +122,7 @@ export class AdminConsole {
       provider: this.provider(),
       model: this.model.trim(),
       baseUrl: this.selected()?.supportsBaseUrl && this.baseUrl.trim() ? this.baseUrl.trim() : null,
+      apiKey: this.selected()?.requiresApiKey && this.hasNewKey() ? this.apiKey.trim() : null,
     };
   }
 
@@ -119,14 +146,49 @@ export class AdminConsole {
     this.saving.set(true);
     this.formError.set(null);
     this.savedMessage.set(null);
-    this.api.saveLlm(this.request()).subscribe({
+    const request = this.request();
+    this.api.saveLlm(request).subscribe({
       next: (view) => {
         this.saving.set(false);
         this.apply(view);
-        this.savedMessage.set(`Now answering with ${view.current.provider} / ${view.current.model}. No restart needed.`);
+        const withKey = request.apiKey ? ' using your API key' : '';
+        this.savedMessage.set(`Now answering with ${view.current.provider} / ${view.current.model}${withKey}. No restart needed.`);
       },
       error: (e: HttpErrorResponse) => {
         this.saving.set(false);
+        this.formError.set(this.describe(e));
+      },
+    });
+  }
+
+  keyPlaceholder(option: ProviderOption): string {
+    if (option.apiKeySource === 'console') return `Saved key ${option.apiKeyHint}`;
+    if (option.apiKeySource === 'environment') return 'Using the server key';
+    return option.id === 'anthropic' ? 'sk-ant-…' : option.id === 'gemini' ? 'AIza…' : 'sk-…';
+  }
+
+  removeKey(option: ProviderOption): void {
+    this.removingKey.set(true);
+    this.formError.set(null);
+    this.savedMessage.set(null);
+    this.api.removeLlmKey(option.id).subscribe({
+      next: (view) => {
+        this.removingKey.set(false);
+        const keepProvider = this.provider();
+        const keepModel = this.model;
+        const keepBaseUrl = this.baseUrl;
+        this.apply(view);
+        // Stay on the provider being edited rather than jumping back to the active one.
+        this.provider.set(keepProvider);
+        this.model = keepModel;
+        this.baseUrl = keepBaseUrl;
+        const fallback = view.providers.find((p) => p.id === option.id)?.envKeyConfigured;
+        this.savedMessage.set(
+          `Removed the API key for ${option.label}.` + (fallback ? ' The server key is used again.' : ''),
+        );
+      },
+      error: (e: HttpErrorResponse) => {
+        this.removingKey.set(false);
         this.formError.set(this.describe(e));
       },
     });

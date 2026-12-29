@@ -55,13 +55,26 @@ rules-ai:
   # choice (ai_llm_settings) wins over these on every later start.
   provider: ${AI_PROVIDER:anthropic}
   model: ${AI_MODEL:}
+  # Encrypts API keys an admin enters in the console (AES-256-GCM, stored in ai_llm_api_key). Blank =
+  # console keys are kept in memory only and must be re-entered after a restart. Changing it makes
+  # stored keys unreadable (they are then ignored and must be re-entered). Min 16 characters.
+  key-encryption-secret: ${LLM_KEY_ENCRYPTION_SECRET:}
   providers:
-    # Keys only ever come from env vars (CLAUDE.md rule 8). Anthropic's is spring.ai.anthropic.api-key above.
+    # Server-side fallback keys, used for a provider until an admin enters one in the console.
+    # Anthropic's is spring.ai.anthropic.api-key above.
     openai:
       api-key: ${OPENAI_API_KEY:}
+    gemini:
+      # Google AI Studio key; used against Gemini's OpenAI-compatible endpoint.
+      api-key: ${GEMINI_API_KEY:}
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
   max-tool-calls: 8
+  # Starting monthly LLM budget (USD, all providers combined, calendar month UTC). Once an admin
+  # saves a budget in the console, the stored one wins. Chat stops when the month's spend reaches it.
+  budget:
+    monthly-usd: ${AI_MONTHLY_BUDGET_USD:25}
+    warn-percent: ${AI_BUDGET_WARN_PERCENT:80}
 
 demo:
   seed:

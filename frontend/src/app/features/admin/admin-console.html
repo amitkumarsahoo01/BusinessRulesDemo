@@ -3,7 +3,7 @@
     <div>
       <span class="badge">Admin</span>
       <h1>Admin console</h1>
-      <p class="subtitle">Choose the language model behind Ask Bob. Changes apply immediately for everyone.</p>
+      <p class="subtitle">Choose the language model behind Ask Bob and the API key to call it with. Changes apply immediately for everyone.</p>
     </div>
   </header>
 
@@ -45,10 +45,12 @@
               </span>
               @if (!p.requiresApiKey) {
                 <span class="key ok">✓ No API key needed</span>
-              } @else if (p.apiKeyConfigured) {
-                <span class="key ok">✓ API key configured</span>
+              } @else if (p.apiKeySource === 'console') {
+                <span class="key ok">✓ Your key {{ p.apiKeyHint }}</span>
+              } @else if (p.apiKeySource === 'environment') {
+                <span class="key ok">✓ Server key</span>
               } @else {
-                <span class="key missing">✕ API key not set on server</span>
+                <span class="key missing">✕ Needs your API key</span>
               }
             </button>
           }
@@ -81,12 +83,49 @@
               </label>
             }
 
-            @if (sel.requiresApiKey && !sel.apiKeyConfigured) {
-              <p class="notice warn">
-                This provider needs an API key, which is only read from the server environment
-                (<code>{{ sel.id === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY' }}</code>), never stored in the database.
-                Set it and restart ai-service to enable this provider.
-              </p>
+            @if (sel.requiresApiKey) {
+              <label>
+                <span>
+                  API key
+                  @if (sel.apiKeyConfigured) {
+                    <span class="muted">(optional — leave empty to keep the current one)</span>
+                  }
+                </span>
+                <span class="key-input">
+                  <input
+                    name="apiKey"
+                    data-testid="api-key"
+                    [type]="showKey() ? 'text' : 'password'"
+                    [ngModel]="apiKey"
+                    (ngModelChange)="onKeyInput($event)"
+                    [placeholder]="keyPlaceholder(sel)"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button type="button" class="btn ghost small-btn" (click)="showKey.set(!showKey())"
+                          [attr.aria-pressed]="showKey()" [disabled]="!apiKey">
+                    {{ showKey() ? 'Hide' : 'Show' }}
+                  </button>
+                </span>
+                <span class="field-hint">
+                  @if (sel.apiKeySource === 'console') {
+                    Using the key ending {{ sel.apiKeyHint }}, set by {{ sel.apiKeyUpdatedBy }}
+                    {{ sel.apiKeyUpdatedAt | date: 'medium' }}.
+                    <button type="button" class="link-btn" data-testid="remove-key" (click)="removeKey(sel)"
+                            [disabled]="removingKey()">
+                      {{ removingKey() ? 'Removing…' : 'Remove saved key' }}
+                    </button>
+                  } @else if (sel.apiKeySource === 'environment') {
+                    Using the server key (<code>{{ sel.apiKeyEnvVar }}</code>). Enter your own key to use it instead.
+                  } @else {
+                    Paste your {{ sel.label }} API key. It is checked with “Test connection” and saved with “Save and apply”.
+                  }
+                  The key is never shown again or sent back to the browser; only its last four characters.
+                  @if (!v.keysPersisted) {
+                    <strong>This server keeps console keys in memory only, so they must be re-entered after a restart.</strong>
+                  }
+                </span>
+              </label>
             }
 
             @if (testResult(); as t) {
@@ -127,6 +166,9 @@
           <div class="h-row">
             <div class="h-what">
               <strong>{{ providerLabel(h.provider) }}</strong> · <code>{{ h.model }}</code>
+              @if (h.apiKeyChanged) {
+                <span class="muted">· new API key</span>
+              }
               @if (h.prevProvider) {
                 <div class="h-from">from {{ h.prevProvider }} / {{ h.prevModel }}</div>
               }
@@ -141,5 +183,6 @@
         </p>
       </aside>
     </div>
+    <app-llm-budget-panel />
   }
 </section>

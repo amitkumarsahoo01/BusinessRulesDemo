@@ -88,6 +88,27 @@ class DashboardAndAuthIntegrationTest {
     }
 
     @Test
+    void auditSummary_breaksDownByModelVersionCallerAndRuleRow() {
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        com.dmnrules.decision.dashboard.AuditSummaryDto summary = restTemplate.getForObject(
+                "/api/audit/summary?from=" + today.minusDays(30) + "&to=" + today,
+                com.dmnrules.decision.dashboard.AuditSummaryDto.class);
+
+        assertThat(summary.daily()).hasSize(31);
+        assertThat(summary.total()).isGreaterThan(250);
+        assertThat(summary.byVersion().stream().mapToLong(v -> v.total()).sum()).isEqualTo(summary.total());
+        assertThat(summary.byCaller().stream().mapToLong(c -> c.total()).sum()).isEqualTo(summary.total());
+        assertThat(summary.ruleHits())
+                .filteredOn(h -> h.modelKey().equals("loan-eligibility") && h.decision().equals("Eligibility"))
+                .isNotEmpty()
+                .allSatisfy(h -> assertThat(h.rule()).isPositive());
+
+        ResponseEntity<String> backwards = restTemplate.getForEntity(
+                "/api/audit/summary?from=" + today + "&to=" + today.minusDays(1), String.class);
+        assertThat(backwards.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
     void ruleSummaries_describeLiveVersionDecisionsAndDraft() {
         RuleSummaryDto[] summaries = restTemplate.getForObject("/api/dashboard/rules?days=31", RuleSummaryDto[].class);
 

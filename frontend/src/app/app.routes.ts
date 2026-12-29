@@ -31,6 +31,11 @@ export const routes: Routes = [
     loadComponent: () => import('./features/rules/rule-editor-page').then((m) => m.RuleEditorPage),
   },
   {
+    path: 'dmn-editor',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/rules/dmn-editor-page').then((m) => m.DmnEditorPage),
+  },
+  {
     path: 'ask-ai',
     canActivate: [authGuard],
     loadComponent: () => import('./features/chat/chat-page').then((m) => m.ChatPage),
@@ -38,7 +43,7 @@ export const routes: Routes = [
   {
     path: 'audit',
     canActivate: [authGuard],
-    loadComponent: () => import('./features/audit/execution-search').then((m) => m.ExecutionSearch),
+    loadComponent: () => import('./features/audit/audit-page').then((m) => m.AuditPage),
   },
   {
     path: 'help',
