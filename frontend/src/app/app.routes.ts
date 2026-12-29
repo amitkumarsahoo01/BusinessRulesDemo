@@ -43,7 +43,7 @@ export const routes: Routes = [
   {
     path: 'audit',
     canActivate: [authGuard],
-    loadComponent: () => import('./features/audit/execution-search').then((m) => m.ExecutionSearch),
+    loadComponent: () => import('./features/audit/audit-page').then((m) => m.AuditPage),
   },
   {
     path: 'help',

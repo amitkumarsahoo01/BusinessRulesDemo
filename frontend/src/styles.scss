@@ -152,3 +152,47 @@ table.data-table tbody tr:hover {
   background: var(--color-warn-bg);
   color: var(--color-warn);
 }
+
+/* Shared filter controls (audit explorer, dashboard) */
+.select {
+  height: 2.1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  padding: 0 0.6rem;
+  font-size: 0.82rem;
+  color: var(--color-text);
+}
+
+.segmented {
+  display: inline-flex;
+  background: #e5e7eb;
+  border-radius: 9px;
+  padding: 3px;
+}
+
+.segmented button {
+  border: none;
+  background: transparent;
+  padding: 0.35rem 0.8rem;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #4b5563;
+  cursor: pointer;
+}
+
+.segmented button.active {
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+

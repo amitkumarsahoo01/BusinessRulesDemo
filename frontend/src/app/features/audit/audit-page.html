@@ -1,0 +1,416 @@
+<section class="page audit">
+  <header class="audit-header">
+    <div>
+      <h1>Audit</h1>
+      <p class="subtitle">Every decision the engine made, with its inputs, outcome and trace. Times are UTC.</p>
+    </div>
+    <div class="controls">
+      <label>
+        <span class="sr-only">Rule</span>
+        <select class="select" [ngModel]="model() ?? ''" (ngModelChange)="setModel($event)">
+          <option value="">All rules</option>
+          @for (c of ruleCards(); track c.modelKey) {
+            <option [value]="c.modelKey">{{ c.name }}</option>
+          }
+        </select>
+      </label>
+      <div class="segmented" role="group" aria-label="Date range">
+        @for (d of presets; track d) {
+          <button type="button" [class.active]="activePreset() === d && !customOpen()" (click)="setPreset(d)">{{ d }}d</button>
+        }
+        <button type="button" [class.active]="activePreset() === null || customOpen()" (click)="customOpen.set(!customOpen())">
+          Custom
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="range-bar">
+    <span class="range-label">{{ rangeLabel() }}</span>
+    @if (customOpen()) {
+      <span class="custom-range">
+        <input #f type="date" [value]="from()" [max]="to()" (change)="setCustomRange(f.value, t.value)" aria-label="From" />
+        <span>to</span>
+        <input #t type="date" [value]="to()" [min]="from()" (change)="setCustomRange(f.value, t.value)" aria-label="To" />
+      </span>
+    }
+    @if (model()) {
+      <button type="button" class="chip" (click)="setModel(null)" title="Clear rule filter">
+        <span class="swatch" [style.background]="colorOf(model()!)"></span>{{ modelName(model()!) }} <span aria-hidden="true">✕</span>
+      </button>
+    }
+    @if (loading()) {
+      <span class="spinner" aria-label="Loading"></span>
+    }
+  </div>
+
+  <nav class="tabs" role="tablist">
+    @for (t of tabs; track t.id) {
+      <button type="button" role="tab" [class.active]="view() === t.id" [attr.aria-selected]="view() === t.id" (click)="setView(t.id)">
+        {{ t.label }}
+      </button>
+    }
+  </nav>
+
+  @if (error()) {
+    <p class="empty error">{{ error() }}</p>
+  }
+
+  @if (scoped(); as s) {
+    <!-- ========================= SUMMARY ========================= -->
+    @if (view() === 'summary') {
+      <div class="kpis">
+        <div class="kpi">
+          <span class="kpi-label">Executions</span>
+          <span class="kpi-value">{{ s.total | number }}</span>
+          <span class="kpi-sub">{{ s.total / s.daily.length | number: '1.0-1' }} per day on average</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">Success rate</span>
+          <span class="kpi-value">{{ successRate() !== null ? (successRate()! | percent: '1.0-1') : '—' }}</span>
+          <span class="kpi-sub" [class.bad]="s.failed > 0">{{ s.failed | number }} failed</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">Avg latency</span>
+          <span class="kpi-value">{{ s.avgDurationMs | number: '1.0-1' }}<small> ms</small></span>
+          <span class="kpi-sub">p95 {{ s.p95DurationMs | number: '1.0-0' }} ms</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">Rules executed</span>
+          <span class="kpi-value">{{ activeRuleCount() }}<small> / {{ ruleCards().length }}</small></span>
+          <span class="kpi-sub">{{ s.byVersion.length }} version{{ s.byVersion.length === 1 ? '' : 's' }} in use</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">Callers</span>
+          <span class="kpi-value">{{ s.byCaller.length }}</span>
+          <span class="kpi-sub">top: {{ s.byCaller[0]?.caller ?? '—' }}</span>
+        </div>
+      </div>
+
+      @if (s.total === 0) {
+        <p class="empty">No executions between {{ formatDay(from()) }} and {{ formatDay(to()) }}. Try a wider range.</p>
+      } @else {
+        <div class="grid-3">
+          <article class="card">
+            @if (!model()) {
+              <header class="card-head">
+                <div>
+                  <h2>Executions by rule</h2>
+                  <p class="card-sub">Click a slice to drill into that rule</p>
+                </div>
+              </header>
+              <app-donut-chart
+                [items]="byRulePie()"
+                centerLabel="executions"
+                ariaLabel="Executions by rule"
+                [clickable]="true"
+                (sliceClick)="openRule($event)"
+              />
+            } @else {
+              <header class="card-head">
+                <div>
+                  <h2>Executions by version</h2>
+                  <p class="card-sub">{{ modelName(model()!) }}</p>
+                </div>
+              </header>
+              <app-donut-chart [items]="versionPie()" centerLabel="executions" ariaLabel="Executions by version" />
+            }
+          </article>
+
+          <article class="card">
+            <header class="card-head">
+              <div>
+                <h2>Status</h2>
+                <p class="card-sub">Succeeded vs failed evaluations</p>
+              </div>
+            </header>
+            <app-donut-chart [items]="statusPie()" centerLabel="executions" ariaLabel="Execution status" />
+          </article>
+
+          <article class="card">
+            <header class="card-head">
+              <div>
+                <h2>Callers</h2>
+                <p class="card-sub">Who asked for decisions</p>
+              </div>
+            </header>
+            <app-donut-chart [items]="callerPie()" centerLabel="executions" ariaLabel="Executions by caller" />
+          </article>
+        </div>
+
+        @if (outcomePies().length > 0) {
+          <h2 class="section-title">Decision outcomes</h2>
+          <div class="grid-outcomes">
+            @for (o of outcomePies(); track o.id) {
+              <article class="card outcome-card">
+                <header class="outcome-head">
+                  <span class="swatch" [style.background]="colorOf(o.modelKey)"></span>
+                  <span class="outcome-model">{{ modelName(o.modelKey) }}</span>
+                  <span class="outcome-output">{{ o.output }}</span>
+                </header>
+                <app-donut-chart [items]="o.items" [compact]="true" centerLabel="results" [ariaLabel]="o.output + ' outcomes'" />
+              </article>
+            }
+          </div>
+        }
+
+        <div class="grid-2">
+          <article class="card">
+            <header class="card-head">
+              <div>
+                <h2>Daily activity</h2>
+                @if (busiestDay(); as b) {
+                  <p class="card-sub">Busiest: {{ formatDay(b.date, true) }} with {{ b.total }}</p>
+                }
+              </div>
+              <button type="button" class="link-btn" (click)="setView('dates')">View by date →</button>
+            </header>
+            <div class="spark">
+              @for (d of s.daily; track d.date) {
+                <button
+                  type="button"
+                  class="spark-col"
+                  [title]="formatDay(d.date, true) + ': ' + d.total"
+                  (click)="openDay(d.date)"
+                >
+                  <span class="spark-bar" [style.height.%]="(d.total / sparkMax()) * 100" [class.has-failed]="d.failed > 0"></span>
+                </button>
+              }
+            </div>
+            <div class="spark-axis">
+              <span>{{ formatDay(s.from) }}</span><span>{{ formatDay(s.to) }}</span>
+            </div>
+          </article>
+
+          <article class="card">
+            <header class="card-head">
+              <div>
+                <h2>Latest executions</h2>
+              </div>
+              <button type="button" class="link-btn" (click)="setView('all')">See all →</button>
+            </header>
+            <app-execution-table [filter]="baseFilter()" [pageSize]="6" [showModel]="!model()" />
+          </article>
+        </div>
+      }
+    }
+
+    <!-- ========================= BY RULE ========================= -->
+    @if (view() === 'rules') {
+      <div class="rules-layout">
+        <aside class="rule-list">
+          @for (c of ruleCards(); track c.modelKey) {
+            <button type="button" class="rule-card" [class.active]="model() === c.modelKey" (click)="setModel(c.modelKey)">
+              <span class="rule-top">
+                <span class="swatch" [style.background]="c.color"></span>
+                <span class="rule-name">{{ c.name }}</span>
+                <span class="rule-total">{{ c.total | number }}</span>
+              </span>
+              <span class="rule-bar" [attr.aria-hidden]="true">
+                <span class="ok" [style.width.%]="((c.total - c.failed) / ruleMax()) * 100"></span>
+                <span class="ko" [style.width.%]="(c.failed / ruleMax()) * 100"></span>
+              </span>
+              <span class="rule-meta">
+                @if (c.total > 0) {
+                  {{ share(c.total - c.failed, c.total) | percent: '1.0-1' }} success · {{ c.avgDurationMs | number: '1.0-1' }} ms avg
+                } @else {
+                  No executions in range
+                }
+              </span>
+            </button>
+          }
+        </aside>
+
+        <div class="rule-detail">
+          @if (!model()) {
+            <p class="empty">Pick a rule on the left to see its outcomes, versions and matched table rows.</p>
+          } @else {
+            <header class="detail-head">
+              <div>
+                <h2><span class="swatch lg" [style.background]="colorOf(model()!)"></span>{{ modelName(model()!) }}</h2>
+                <p class="card-sub mono">{{ model() }}</p>
+              </div>
+              <div class="stat-chips">
+                <span class="stat"><b>{{ s.total | number }}</b> executions</span>
+                <span class="stat"><b>{{ successRate() !== null ? (successRate()! | percent: '1.0-1') : '—' }}</b> success</span>
+                <span class="stat"><b>{{ s.avgDurationMs | number: '1.0-1' }}</b> ms avg</span>
+                <span class="stat"><b>{{ s.p95DurationMs | number: '1.0-0' }}</b> ms p95</span>
+              </div>
+            </header>
+
+            @if (s.total === 0) {
+              <p class="empty">This rule did not run in the selected range.</p>
+            } @else {
+              <div class="grid-2">
+                <article class="card">
+                  <header class="card-head"><h2>By version</h2></header>
+                  <app-donut-chart [items]="versionPie()" centerLabel="executions" ariaLabel="Executions by version" />
+                </article>
+                <article class="card">
+                  <header class="card-head"><h2>Status</h2></header>
+                  <app-donut-chart [items]="statusPie()" centerLabel="executions" ariaLabel="Execution status" />
+                </article>
+              </div>
+
+              @if (outcomePies().length > 0) {
+                <div class="grid-outcomes">
+                  @for (o of outcomePies(); track o.id) {
+                    <article class="card outcome-card">
+                      <header class="outcome-head">
+                        <span class="outcome-model">Outcome</span>
+                        <span class="outcome-output">{{ o.output }}</span>
+                      </header>
+                      <app-donut-chart [items]="o.items" [compact]="true" centerLabel="results" [ariaLabel]="o.output + ' outcomes'" />
+                    </article>
+                  }
+                </div>
+              }
+
+              <article class="card">
+                <header class="card-head">
+                  <div>
+                    <h2>Matched table rows</h2>
+                    <p class="card-sub">How often each decision-table row fired. Row numbers belong to one version.</p>
+                  </div>
+                  @if (ruleVersions().length > 1) {
+                    <select class="select" [ngModel]="activeRuleVersion()" (ngModelChange)="ruleVersion.set($event)" aria-label="Version">
+                      @for (v of ruleVersions(); track v) {
+                        <option [value]="v">v{{ v }}</option>
+                      }
+                    </select>
+                  } @else if (activeRuleVersion()) {
+                    <span class="ver-tag">v{{ activeRuleVersion() }}</span>
+                  }
+                </header>
+                @if (hitGroups().length === 0) {
+                  <p class="muted">No decision-table rows were matched in this range.</p>
+                } @else {
+                  <div class="hit-groups">
+                    @for (g of hitGroups(); track g.decision) {
+                      <div class="hit-group">
+                        <h3>{{ g.decision }} <span class="muted">· {{ g.total | number }} matches</span></h3>
+                        @for (r of g.rows; track r.rule) {
+                          <div class="hit-row" [title]="'Row ' + r.rule + ': ' + r.count + ' matches'">
+                            <span class="hit-label">Row {{ r.rule }}</span>
+                            <span class="hit-track">
+                              <span class="hit-bar" [style.width.%]="(r.count / g.max) * 100" [style.background]="colorOf(model()!)"></span>
+                            </span>
+                            <span class="hit-count">{{ r.count | number }}</span>
+                            <span class="hit-pct">{{ share(r.count, g.total) | percent: '1.0-0' }}</span>
+                          </div>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              </article>
+
+              <article class="card">
+                <header class="card-head"><h2>Executions</h2></header>
+                <app-execution-table [filter]="baseFilter()" [pageSize]="10" [showModel]="false" />
+              </article>
+            }
+          }
+        </div>
+      </div>
+    }
+
+    <!-- ========================= BY DATE ========================= -->
+    @if (view() === 'dates') {
+      <article class="card chart-card">
+        <header class="card-head">
+          <div>
+            <h2>Executions per day</h2>
+            <p class="card-sub">Click a day to see its executions</p>
+          </div>
+          @if (s.byModel.length > 1) {
+            <ul class="legend">
+              @for (m of s.byModel; track m.modelKey) {
+                <li><span class="swatch" [style.background]="colorOf(m.modelKey)"></span>{{ modelName(m.modelKey) }}</li>
+              }
+            </ul>
+          }
+        </header>
+        <app-daily-column-chart
+          [daily]="s.daily"
+          [colorOf]="colorFn"
+          [nameOf]="nameFn"
+          [selected]="activeDay()?.date ?? null"
+          (dayClick)="selectedDay.set($event)"
+        />
+      </article>
+
+      <div class="dates-layout">
+        <article class="card">
+          @if (activeDay(); as d) {
+            <header class="card-head">
+              <div>
+                <h2>{{ formatDay(d.date, true) }}, {{ d.date.slice(0, 4) }}</h2>
+                <p class="card-sub">
+                  {{ d.total | number }} execution{{ d.total === 1 ? '' : 's' }}
+                  @if (d.failed > 0) {
+                    · <span class="bad">{{ d.failed }} failed</span>
+                  }
+                </p>
+              </div>
+            </header>
+            @if (d.total > 0) {
+              <app-donut-chart
+                [items]="dayPie()"
+                centerLabel="executions"
+                ariaLabel="Executions by rule on this day"
+                [clickable]="!model()"
+                (sliceClick)="openRule($event)"
+              />
+            } @else {
+              <p class="muted">Nothing ran on this day.</p>
+            }
+          } @else {
+            <p class="muted">No executions in this range.</p>
+          }
+
+          <h3 class="mini-title">Average by weekday</h3>
+          <div class="weekdays">
+            @for (w of weekdayTotals(); track w.name) {
+              <div class="weekday" [title]="w.name + ': ' + (w.avg | number: '1.0-1') + ' per day'">
+                <span class="wd-track"><span class="wd-bar" [style.height.%]="w.share * 100"></span></span>
+                <span class="wd-name">{{ w.name }}</span>
+              </div>
+            }
+          </div>
+        </article>
+
+        <article class="card">
+          <header class="card-head">
+            <h2>Executions on {{ formatDay(activeDay()?.date ?? to()) }}</h2>
+          </header>
+          <app-execution-table [filter]="dayFilter()" [pageSize]="12" [showModel]="!model()" />
+        </article>
+      </div>
+    }
+
+    <!-- ========================= ALL ========================= -->
+    @if (view() === 'all') {
+      <article class="card">
+        <div class="all-filters">
+          <label>
+            Status
+            <select class="select" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)">
+              <option value="">Any</option>
+              <option value="SUCCEEDED">Succeeded</option>
+              <option value="FAILED">Failed</option>
+            </select>
+          </label>
+          <label>
+            Caller
+            <input type="text" class="select" [(ngModel)]="callerDraft" placeholder="e.g. analyst" (keyup.enter)="applyCaller()" (blur)="applyCaller()" />
+          </label>
+          <span class="muted hint">Rule and date range come from the controls above.</span>
+        </div>
+        <app-execution-table [filter]="allFilter()" [pageSize]="20" [showModel]="!model()" />
+      </article>
+    }
+  } @else if (loading()) {
+    <p class="empty">Loading audit data…</p>
+  }
+</section>

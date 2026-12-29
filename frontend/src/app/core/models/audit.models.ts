@@ -59,3 +59,20 @@ export interface ExecutionSearchFilter {
   page?: number;
   size?: number;
 }
+
+/** GET /api/audit/summary — aggregates over whole UTC days [from, to], both inclusive. */
+export interface AuditSummary {
+  from: string; // yyyy-MM-dd
+  to: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  avgDurationMs: number;
+  p95DurationMs: number;
+  daily: { date: string; total: number; failed: number; byModel: Record<string, number> }[];
+  byModel: { modelKey: string; total: number; failed: number; avgDurationMs: number }[];
+  byVersion: { modelKey: string; version: string; total: number; failed: number }[];
+  byCaller: { caller: string; total: number; failed: number }[];
+  outcomes: { modelKey: string; output: string; values: { value: string; count: number }[] }[];
+  ruleHits: { modelKey: string; version: string; decision: string; rule: number; count: number }[];
+}

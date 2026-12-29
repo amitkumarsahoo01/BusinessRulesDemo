@@ -1,0 +1,462 @@
+[
+  {
+    "name": "REFER - sample file: high card balance and unverified rental income",
+    "inputs": {
+      "Applicant": {
+        "fullName": "Dana Whitfield",
+        "age": 38,
+        "creditScore": 720,
+        "address": {
+          "street": "12 Elm Street",
+          "city": "Austin",
+          "country": "US",
+          "postCode": "73301"
+        },
+        "employment": {
+          "employer": "Acme Corp",
+          "yearsEmployed": 5,
+          "contract": "permanent",
+          "employerAddress": {
+            "street": "1 Main Plaza",
+            "city": "Austin",
+            "country": "US",
+            "postCode": "73344"
+          }
+        },
+        "incomes": [
+          {
+            "source": "salary",
+            "monthlyAmount": 6000,
+            "verified": true
+          },
+          {
+            "source": "bonus",
+            "monthlyAmount": 1000,
+            "verified": true
+          },
+          {
+            "source": "rental",
+            "monthlyAmount": 800,
+            "verified": false
+          }
+        ]
+      },
+      "Liabilities": [
+        {
+          "lender": "Auto Finance Co",
+          "type": "car-loan",
+          "monthlyPayment": 350,
+          "balance": 12000
+        },
+        {
+          "lender": "Bank X",
+          "type": "credit-card",
+          "monthlyPayment": 150,
+          "balance": 12500
+        }
+      ],
+      "Loan Request": {
+        "amount": 300000,
+        "termMonths": 360,
+        "property": {
+          "value": 400000,
+          "address": {
+            "street": "88 Oak Avenue",
+            "city": "Austin",
+            "country": "US",
+            "postCode": "73312"
+          }
+        }
+      }
+    },
+    "expectedOutputs": {
+      "Verified Monthly Income": 6500,
+      "Monthly Liabilities": 500,
+      "Loan To Value": 0.75,
+      "Interest Rate": 0.052,
+      "Red Flags": [
+        "High credit-card balance with Bank X",
+        "Unverified rental income"
+      ],
+      "Arrangement Fee": 1200
+    }
+  },
+  {
+    "name": "APPROVED - clean file: rental verified, card balance paid down",
+    "inputs": {
+      "Applicant": {
+        "fullName": "Dana Whitfield",
+        "age": 38,
+        "creditScore": 720,
+        "address": {
+          "street": "12 Elm Street",
+          "city": "Austin",
+          "country": "US",
+          "postCode": "73301"
+        },
+        "employment": {
+          "employer": "Acme Corp",
+          "yearsEmployed": 5,
+          "contract": "permanent",
+          "employerAddress": {
+            "street": "1 Main Plaza",
+            "city": "Austin",
+            "country": "US",
+            "postCode": "73344"
+          }
+        },
+        "incomes": [
+          {
+            "source": "salary",
+            "monthlyAmount": 6000,
+            "verified": true
+          },
+          {
+            "source": "bonus",
+            "monthlyAmount": 1000,
+            "verified": true
+          },
+          {
+            "source": "rental",
+            "monthlyAmount": 800,
+            "verified": true
+          }
+        ]
+      },
+      "Liabilities": [
+        {
+          "lender": "Auto Finance Co",
+          "type": "car-loan",
+          "monthlyPayment": 350,
+          "balance": 12000
+        },
+        {
+          "lender": "Bank X",
+          "type": "credit-card",
+          "monthlyPayment": 150,
+          "balance": 3000
+        }
+      ],
+      "Loan Request": {
+        "amount": 300000,
+        "termMonths": 360,
+        "property": {
+          "value": 400000,
+          "address": {
+            "street": "88 Oak Avenue",
+            "city": "Austin",
+            "country": "US",
+            "postCode": "73312"
+          }
+        }
+      }
+    },
+    "expectedOutputs": {
+      "Verified Monthly Income": 7300,
+      "Monthly Liabilities": 500,
+      "Loan To Value": 0.75,
+      "Interest Rate": 0.052,
+      "Red Flags": [],
+      "Arrangement Fee": 900
+    }
+  },
+  {
+    "name": "APPROVED - excellent credit (780) gets the best rate",
+    "inputs": {
+      "Applicant": {
+        "fullName": "Dana Whitfield",
+        "age": 38,
+        "creditScore": 780,
+        "address": {
+          "street": "12 Elm Street",
+          "city": "Austin",
+          "country": "US",
+          "postCode": "73301"
+        },
+        "employment": {
+          "employer": "Acme Corp",
+          "yearsEmployed": 5,
+          "contract": "permanent",
+          "employerAddress": {
+            "street": "1 Main Plaza",
+            "city": "Austin",
+            "country": "US",
+            "postCode": "73344"
+          }
+        },
+        "incomes": [
+          {
+            "source": "salary",
+            "monthlyAmount": 6000,
+            "verified": true
+          },
+          {
+            "source": "bonus",
+            "monthlyAmount": 1000,
+            "verified": true
+          },
+          {
+            "source": "rental",
+            "monthlyAmount": 800,
+            "verified": true
+          }
+        ]
+      },
+      "Liabilities": [
+        {
+          "lender": "Auto Finance Co",
+          "type": "car-loan",
+          "monthlyPayment": 350,
+          "balance": 12000
+        },
+        {
+          "lender": "Bank X",
+          "type": "credit-card",
+          "monthlyPayment": 150,
+          "balance": 3000
+        }
+      ],
+      "Loan Request": {
+        "amount": 300000,
+        "termMonths": 360,
+        "property": {
+          "value": 400000,
+          "address": {
+            "street": "88 Oak Avenue",
+            "city": "Austin",
+            "country": "US",
+            "postCode": "73312"
+          }
+        }
+      }
+    },
+    "expectedOutputs": {
+      "Interest Rate": 0.045,
+      "Red Flags": [],
+      "Loan To Value": 0.75
+    }
+  },
+  {
+    "name": "REFER - short employment and property in another country",
+    "inputs": {
+      "Applicant": {
+        "fullName": "Dana Whitfield",
+        "age": 38,
+        "creditScore": 720,
+        "address": {
+          "street": "12 Elm Street",
+          "city": "Austin",
+          "country": "US",
+          "postCode": "73301"
+        },
+        "employment": {
+          "employer": "Acme Corp",
+          "yearsEmployed": 1,
+          "contract": "permanent",
+          "employerAddress": {
+            "street": "1 Main Plaza",
+            "city": "Austin",
+            "country": "US",
+            "postCode": "73344"
+          }
+        },
+        "incomes": [
+          {
+            "source": "salary",
+            "monthlyAmount": 6000,
+            "verified": true
+          },
+          {
+            "source": "bonus",
+            "monthlyAmount": 1000,
+            "verified": true
+          },
+          {
+            "source": "rental",
+            "monthlyAmount": 800,
+            "verified": true
+          }
+        ]
+      },
+      "Liabilities": [
+        {
+          "lender": "Auto Finance Co",
+          "type": "car-loan",
+          "monthlyPayment": 350,
+          "balance": 12000
+        },
+        {
+          "lender": "Bank X",
+          "type": "credit-card",
+          "monthlyPayment": 150,
+          "balance": 3000
+        }
+      ],
+      "Loan Request": {
+        "amount": 300000,
+        "termMonths": 360,
+        "property": {
+          "value": 400000,
+          "address": {
+            "street": "88 Oak Avenue",
+            "city": "Austin",
+            "country": "CA",
+            "postCode": "73312"
+          }
+        }
+      }
+    },
+    "expectedOutputs": {
+      "Red Flags": [
+        "Short employment history",
+        "Property is in a different country"
+      ],
+      "Interest Rate": 0.052
+    }
+  },
+  {
+    "name": "DECLINED - loan-to-value 97.5% is above the 95% limit",
+    "inputs": {
+      "Applicant": {
+        "fullName": "Dana Whitfield",
+        "age": 38,
+        "creditScore": 720,
+        "address": {
+          "street": "12 Elm Street",
+          "city": "Austin",
+          "country": "US",
+          "postCode": "73301"
+        },
+        "employment": {
+          "employer": "Acme Corp",
+          "yearsEmployed": 5,
+          "contract": "permanent",
+          "employerAddress": {
+            "street": "1 Main Plaza",
+            "city": "Austin",
+            "country": "US",
+            "postCode": "73344"
+          }
+        },
+        "incomes": [
+          {
+            "source": "salary",
+            "monthlyAmount": 6000,
+            "verified": true
+          },
+          {
+            "source": "bonus",
+            "monthlyAmount": 1000,
+            "verified": true
+          },
+          {
+            "source": "rental",
+            "monthlyAmount": 800,
+            "verified": false
+          }
+        ]
+      },
+      "Liabilities": [
+        {
+          "lender": "Auto Finance Co",
+          "type": "car-loan",
+          "monthlyPayment": 350,
+          "balance": 12000
+        },
+        {
+          "lender": "Bank X",
+          "type": "credit-card",
+          "monthlyPayment": 150,
+          "balance": 12500
+        }
+      ],
+      "Loan Request": {
+        "amount": 390000,
+        "termMonths": 360,
+        "property": {
+          "value": 400000,
+          "address": {
+            "street": "88 Oak Avenue",
+            "city": "Austin",
+            "country": "US",
+            "postCode": "73312"
+          }
+        }
+      }
+    },
+    "expectedOutputs": {
+      "Loan To Value": 0.975,
+      "Interest Rate": 0.058,
+      "Red Flags": [
+        "High credit-card balance with Bank X",
+        "Unverified rental income"
+      ]
+    }
+  },
+  {
+    "name": "DECLINED - debt-to-income above 50% on a 3,000 salary",
+    "inputs": {
+      "Applicant": {
+        "fullName": "Dana Whitfield",
+        "age": 38,
+        "creditScore": 720,
+        "address": {
+          "street": "12 Elm Street",
+          "city": "Austin",
+          "country": "US",
+          "postCode": "73301"
+        },
+        "employment": {
+          "employer": "Acme Corp",
+          "yearsEmployed": 5,
+          "contract": "permanent",
+          "employerAddress": {
+            "street": "1 Main Plaza",
+            "city": "Austin",
+            "country": "US",
+            "postCode": "73344"
+          }
+        },
+        "incomes": [
+          {
+            "source": "salary",
+            "monthlyAmount": 3000,
+            "verified": true
+          }
+        ]
+      },
+      "Liabilities": [
+        {
+          "lender": "Auto Finance Co",
+          "type": "car-loan",
+          "monthlyPayment": 350,
+          "balance": 12000
+        },
+        {
+          "lender": "Bank X",
+          "type": "credit-card",
+          "monthlyPayment": 150,
+          "balance": 3000
+        }
+      ],
+      "Loan Request": {
+        "amount": 300000,
+        "termMonths": 360,
+        "property": {
+          "value": 400000,
+          "address": {
+            "street": "88 Oak Avenue",
+            "city": "Austin",
+            "country": "US",
+            "postCode": "73312"
+          }
+        }
+      }
+    },
+    "expectedOutputs": {
+      "Verified Monthly Income": 3000,
+      "Monthly Liabilities": 500,
+      "Red Flags": []
+    }
+  }
+]

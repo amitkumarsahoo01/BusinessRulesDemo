@@ -98,6 +98,53 @@ public class DashboardRepository {
                 params.toArray());
     }
 
+    public record VersionCount(String modelKey, String version, long total, long failed) {
+    }
+
+    public record CallerCount(String caller, long total, long failed) {
+    }
+
+    /** How often each decision-table row matched, per model version (row numbers are per version). */
+    public record RuleHit(String modelKey, String version, String decision, int rule, long count) {
+    }
+
+    public List<VersionCount> byVersion(Instant from, Instant to, String modelKey) {
+        List<Object> params = new ArrayList<>();
+        String where = where(from, to, modelKey, params);
+        return jdbcTemplate.query(
+                """
+                SELECT v.model_key, v.version, count(*) AS total,
+                       count(*) FILTER (WHERE e.status <> 'SUCCEEDED') AS failed
+                """ + FROM_JOIN + where + " GROUP BY 1, 2 ORDER BY 1, 2",
+                (rs, n) -> new VersionCount(rs.getString("model_key"), rs.getString("version"),
+                        rs.getLong("total"), rs.getLong("failed")),
+                params.toArray());
+    }
+
+    public List<CallerCount> byCaller(Instant from, Instant to, String modelKey) {
+        List<Object> params = new ArrayList<>();
+        String where = where(from, to, modelKey, params);
+        return jdbcTemplate.query(
+                """
+                SELECT e.caller, count(*) AS total, count(*) FILTER (WHERE e.status <> 'SUCCEEDED') AS failed
+                """ + FROM_JOIN + where + " GROUP BY 1 ORDER BY total DESC",
+                (rs, n) -> new CallerCount(rs.getString("caller"), rs.getLong("total"), rs.getLong("failed")),
+                params.toArray());
+    }
+
+    public List<RuleHit> ruleHits(Instant from, Instant to, String modelKey) {
+        List<Object> params = new ArrayList<>();
+        String where = where(from, to, modelKey, params);
+        return jdbcTemplate.query(
+                "SELECT v.model_key, v.version, t.node_name, r.rule, count(*) AS n" + FROM_JOIN
+                        + " JOIN decision_trace_step t ON t.execution_id = e.id"
+                        + " CROSS JOIN LATERAL unnest(t.matched_rules) AS r(rule) " + where
+                        + " AND t.node_type = 'DECISION_TABLE' GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4",
+                (rs, n) -> new RuleHit(rs.getString("model_key"), rs.getString("version"),
+                        rs.getString("node_name"), rs.getInt("rule"), rs.getLong("n")),
+                params.toArray());
+    }
+
     private static String where(Instant from, Instant to, String modelKey, List<Object> params) {
         StringBuilder where = new StringBuilder(" WHERE e.executed_at >= ? AND e.executed_at < ? ");
         params.add(Timestamp.from(from));
